@@ -116,7 +116,7 @@ public class Epoch implements Serializable {
         }
     }
 
-    // If a view change takes place and concurrentely this consensus is still
+    // If a view change takes place and concurrently this consensus is still
     // receiving messages, the write and accept arrays must be updated
     private void updateArrays() {
         
@@ -199,13 +199,6 @@ public class Epoch implements Serializable {
     public Set<ConsensusMessage> getAcceptProof() {
         return acceptProof;
     }
-    /**
-     * Retrieves the duration for the timeout
-     * @return Duration for the timeout
-     */
-    /*public long getTimeout() {
-        return this.timeout;
-    }*/
 
     /**
      * Retrieves this epoch's timestamp
@@ -243,9 +236,9 @@ public class Epoch implements Serializable {
     }
 
     /**
-     * Informs if there is a accepted value from a replica
+     * Informs if there is an accepted value from a replica
      * @param acceptor The replica ID
-     * @return True if there is a accepted value from a replica, false otherwise
+     * @return True if there is an accepted value from a replica, false otherwise
      */
     public boolean isAcceptSetted(int acceptor) {
         
@@ -262,7 +255,7 @@ public class Epoch implements Serializable {
     }
 
     /**
-     * Retrives the WRITE value from the specified replica
+     * Retrieves the WRITE value from the specified replica
      * @param acceptor The replica ID
      * @return The value from the specified replica
      */
@@ -291,7 +284,7 @@ public class Epoch implements Serializable {
     /**
      * Sets the WRITE value from the specified replica
      * @param acceptor The replica ID
-     * @param value The valuefrom the specified replica
+     * @param value The value from the specified replica
      */
     public void setWrite(int acceptor, byte[] value) { // TODO: Race condition?
         
@@ -344,7 +337,7 @@ public class Epoch implements Serializable {
         
         //******* EDUARDO BEGIN **************//
         int p = this.controller.getCurrentViewPos(acceptor);
-        if (p >= 0 /*&& !strongSetted[p] && !isFrozen()*/) { //it can only be setted once
+        if (p >= 0 /*&& !strongSetted[p] && !isFrozen()*/) { //it can only be set once
             accept[p] = value;
             acceptSetted[p] = true;
         }
@@ -370,12 +363,12 @@ public class Epoch implements Serializable {
     }
 
     /**
-     * Retrieves th replicas from which this process accepted a specified value
+     * Retrieves the replicas from which this process accepted a specified value
      * @param value The value in question
      * @return replicas from which this process accepted the specified value
      */
     public int[] countAcceptFrom(byte[] value) {
-        return countFrom(acceptSetted,accept, value);
+        return findMatch(acceptSetted,accept, value);
 
     }
     
@@ -453,9 +446,10 @@ public class Epoch implements Serializable {
     
     /**
      * Counts how many times 'value' occurs in 'array'
+     * @param arraySetted Array of booleans indicating which positions in 'array' are set
      * @param array Array where to count
      * @param value Value to count
-     * @return Ammount of times that 'value' was find in 'array'
+     * @return Amount of times that 'value' was find in 'array'
      */
     private int count(boolean[] arraySetted,byte[][] array, byte[] value) {
         if (value != null) {
@@ -471,22 +465,23 @@ public class Epoch implements Serializable {
     }
 
     /**
-     * Counts how many times 'value' occurs in 'array'
+     * Find where 'value' matches elements in 'array'
+     * @param arraySetted Array of booleans indicating which positions in 'array' are set
      * @param array Array where to count
      * @param value Value to count
-     * @return replicas from which 'value' was found in 'array'
+     * @return indices from which 'value' was found in 'array'
      */
-    private int[] countFrom(boolean[] arraySetted,byte[][] array, byte[] value) {
-        int[] acceptFrom = new int[controller.getCurrentViewN()];
+    private int[] findMatch(boolean[] arraySetted, byte[][] array, byte[] value) {
+        int[] matches = new int[controller.getCurrentViewN()];
         if (value != null) {
             int counter = 0;
             for (int i = 0; i < array.length; i++) {
                 if (arraySetted != null && arraySetted[i] && Arrays.equals(value, array[i])) {
                     counter++;
-                    acceptFrom[counter] = i;
+                    matches[counter] = i;
                 }
             }
-            return acceptFrom;
+            return matches;
         }
         return null;
     }
@@ -522,11 +517,6 @@ public class Epoch implements Serializable {
         }
     }
 
-    @Override
-    public boolean equals(Object o) {
-        return this == o;
-    }
-    
     /**
      * Clear all epoch info.
      */
