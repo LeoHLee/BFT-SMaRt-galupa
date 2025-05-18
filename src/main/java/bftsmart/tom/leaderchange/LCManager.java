@@ -65,7 +65,7 @@ public class LCManager {
     private HashMap<Integer,HashSet<CertifiedDecision>> lastCIDs;
     private HashMap<Integer,HashSet<SignedObject>> collects;
 
-    //stuff from the TOM layer that this object needss
+    //stuff from the TOM layer that this object needs
     private ServerViewController SVController;
     private MessageDigest md;
     private TOMLayer tomLayer;
@@ -365,7 +365,7 @@ public class LCManager {
         collects.put(regency, colls);
     }
     /**
-     * The all-important predicate "sound". This method must received a set of collects that were
+     * The all-important predicate "sound". This method must receive a set of collects that were
      * filtered using the method selectCollects()
      *
      * @param collects the collect data to which to apply the predicate.
@@ -386,7 +386,7 @@ public class LCManager {
             
             logger.debug("Context for replica "+c.getPid()+": CID["+c.getCid()+"] WRITESET["+c.getWriteSet()+"] (VALTS,VAL)[" + c.getQuorumWrites() +"]");
             
-            timestamps.add(c.getQuorumWrites().getTimestamp()); //store timestamp received from a Byzatine quorum of WRITES
+            timestamps.add(c.getQuorumWrites().getTimestamp()); //store timestamp received from a Byzantine quorum of WRITES
             
             // store value received from a Byzantine quorum of WRITES, unless it is an empty value
             if (!Arrays.equals(c.getQuorumWrites().getValue(), new byte[0])) {
@@ -446,7 +446,7 @@ public class LCManager {
     }
 
     /**
-     * The predicate "binds". This method must received a set of collects that were
+     * The predicate "binds". This method must receive a set of collects that were
      * filtered using the method selectCollects()
      *
      * @param timestamp the timestamp to search for
@@ -524,7 +524,7 @@ public class LCManager {
         for (int r : timestamps) {
             for (byte[] v : values) {
 
-                if (r >= 0 && binds(r, v, collects)) { // do we have a value that satisfys the predicate?
+                if (r >= 0 && binds(r, v, collects)) { // do we have a value that satisfies the predicate?
                     
                     // as we are handling hashes, we have to find the original value
                     for (CollectData c : collects) {
@@ -544,7 +544,7 @@ public class LCManager {
     }
 
     /**
-     * The predicate "unbound". This method must received a set of collects that were
+     * The predicate "unbound". This method must receive a set of collects that were
      * filtered using the method selectCollects()
      *
      * @param collects the collect data to which to apply the predicate.
@@ -580,7 +580,7 @@ public class LCManager {
     }
 
     /**
-     * The predicate "quorumHighest". This method must received a set of collects that were
+     * The predicate "quorumHighest". This method must receive a set of collects that were
      * filtered using the method selectCollects()
      *
      * @param timestamp the timestamp to search for
@@ -632,7 +632,7 @@ public class LCManager {
     }
 
     /**
-     * The predicate "certifiedValue". This method must received a set of collects that were
+     * The predicate "certifiedValue". This method must receive a set of collects that were
      * filtered using the method selectCollects()
      *
      * @param timestamp the timestamp to search for
@@ -673,7 +673,7 @@ public class LCManager {
     }
 
     /**
-     * Fetchs a set of correctly signed and normalized collect data structures
+     * Fetches a set of correctly signed and normalized collect data structures
      * @param regency the regency from which the collects were stored
      * @param cid the CID to which to normalize the collects
      * @return a set of correctly signed and normalized collect data structures
@@ -689,7 +689,7 @@ public class LCManager {
     }
 
     /**
-     * Fetchs a set of correctly signed and normalized collect data structures from the
+     * Fetches a set of correctly signed and normalized collect data structures from the
      * specified original set of collects
      * @param signedObjects original set of signed collects
      * @param cid the CID to which to normalize the collects
@@ -732,12 +732,12 @@ public class LCManager {
 
     // Normalizes the set of collects. A set of collects is considered normalized if or when
     // all collects are related to the same CID. This is important because not all replicas
-    // may be executing the same CID when tere is a leader change
+    // may be executing the same CID when there is a leader change
     private HashSet<CollectData> normalizeCollects(HashSet<CollectData> collects, int cid, int regency) {
 
         HashSet<CollectData> result = new HashSet<CollectData>();
 
-        // if there are collects refering to other consensus instances, lets assume that they are still at timestamp zero of the consensus we want
+        // if there are collects referring to other consensus instances, lets assume that they are still at timestamp zero of the consensus we want
         for (CollectData c : collects) {
 
             if (c.getCid() == cid) {
