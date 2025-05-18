@@ -561,7 +561,7 @@ public class Synchronizer {
                         //byte[] decision = exec.getLearner().getDecision();
 
                         byte[] decision = cons.getDecisionEpoch().propValue;
-                        Set<ConsensusMessage> proof = cons.getDecisionEpoch().getProof();
+                        Set<ConsensusMessage> proof = cons.getDecisionEpoch().getAcceptProof();
 
                         out.writeObject(decision);
                         out.writeObject(proof);
@@ -702,7 +702,7 @@ public class Synchronizer {
 
 
                     byte[] decision = cons.getDecisionEpoch().propValue;
-                    Set<ConsensusMessage> proof = cons.getDecisionEpoch().getProof();
+                    Set<ConsensusMessage> proof = cons.getDecisionEpoch().getAcceptProof();
 
                     lastDec = new CertifiedDecision(this.controller.getStaticConf().getProcessId(), last, decision, proof);
                     // TODO: WILL BE NECESSARY TO ADD A PROOF!!!??
@@ -1055,7 +1055,7 @@ public class Synchronizer {
                 logger.warn("Strange... proof of last decided consensus contains messages from more than just one epoch");
                 e = cons.getEpoch(cm.getEpoch(), true, controller);
             }
-            e.addToProof(cm);
+            e.addToAcceptProof(cm);
             
             if (cm.getType() == MessageFactory.ACCEPT) {
                 e.setAccept(cm.getSender(), cm.getValue());

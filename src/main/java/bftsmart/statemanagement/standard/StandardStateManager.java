@@ -239,7 +239,7 @@ public class StandardStateManager extends StateManager {
                                     logger.warn("Strange... proof contains messages from more than just one epoch");
                                     e = cons.getEpoch(cm.getEpoch(), true, SVController);
                                 }
-                                e.addToProof(cm);
+                                e.addToAcceptProof(cm);
 
                                 if (cm.getType() == MessageFactory.ACCEPT) {
                                     e.setAccept(cm.getSender(), cm.getValue());

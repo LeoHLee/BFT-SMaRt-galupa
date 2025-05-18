@@ -54,7 +54,8 @@ public class Epoch implements Serializable {
     public byte[] propValue = null; // proposed value
     public TOMMessage[] deserializedPropValue = null; //utility var
     public byte[] propValueHash = null; // proposed value hash
-    public HashSet<ConsensusMessage> proof; // proof from other processes
+    public HashSet<ConsensusMessage> writeProof; // WRITE from other processes
+    public HashSet<ConsensusMessage> acceptProof; // ACCEPT from other processes
 
     private View lastView = null;
 
@@ -79,7 +80,8 @@ public class Epoch implements Serializable {
         this.consensus = parent;
         this.timestamp = timestamp;
         this.controller = controller;
-        this.proof = new HashSet<>();
+        this.writeProof = new HashSet<>();
+        this.acceptProof = new HashSet<>();
         //ExecutionManager manager = consensus.getManager();
 
         this.lastView = controller.getCurrentView();
@@ -174,16 +176,28 @@ public class Epoch implements Serializable {
     }
 
 
-    public void addToProof(ConsensusMessage pm) {
-        proof.add(pm);
+    public void addToWriteProof(ConsensusMessage pm) {
+        writeProof.add(pm);
     }
 
-    public void setProof(HashSet<ConsensusMessage> proof) {
-        this.proof = proof;
+    public void setWriteProof(HashSet<ConsensusMessage> writeProof) {
+        this.writeProof = writeProof;
     }
 
-    public Set<ConsensusMessage> getProof() {
-        return proof;
+    public Set<ConsensusMessage> getWriteProof() {
+        return writeProof;
+    }
+
+    public void addToAcceptProof(ConsensusMessage pm) {
+        acceptProof.add(pm);
+    }
+
+    public void setAcceptProof(HashSet<ConsensusMessage> acceptProof) {
+        this.acceptProof = acceptProof;
+    }
+
+    public Set<ConsensusMessage> getAcceptProof() {
+        return acceptProof;
     }
     /**
      * Retrieves the duration for the timeout
@@ -531,8 +545,9 @@ public class Epoch implements Serializable {
 
         Arrays.fill((Object[]) write, null);
         Arrays.fill((Object[]) accept, null);
-        
-        this.proof = new HashSet<ConsensusMessage>();
+
+        this.writeProof = new HashSet<ConsensusMessage>();
+        this.acceptProof = new HashSet<ConsensusMessage>();
         
         this.writeSent = false;
         this.acceptSent = false;

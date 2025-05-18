@@ -149,7 +149,7 @@ public final class Acceptor {
 		}
 			break;
 		case MessageFactory.WRITE: {
-			writeReceived(epoch, msg.getSender(), msg.getValue());
+			writeReceived(epoch, msg);
 		}
 			break;
 		case MessageFactory.ACCEPT: {
@@ -238,8 +238,9 @@ public final class Acceptor {
 					epoch.getConsensus().getDecision().firstMessageProposed.writeSentTime = System.nanoTime();
 
 					logger.debug("Sending WRITE for cId:{}, I am:{}", cid, me);
-					communication.send(this.controller.getCurrentViewOtherAcceptors(),
-							factory.createWrite(cid, epoch.getTimestamp(), epoch.propValueHash));
+					ConsensusMessage writeMsg = factory.createWrite(cid, epoch.getTimestamp(), epoch.propValueHash);
+					insertProof(writeMsg);
+					communication.send(this.controller.getCurrentViewOtherAcceptors(), writeMsg);
 
 					epoch.writeSent();
 
@@ -276,17 +277,16 @@ public final class Acceptor {
 	/**
 	 * Called when a WRITE message is received
 	 *
-	 * @param epoch Epoch of the receives message
-	 * @param sender     Replica that sent the message
-	 * @param value Value sent in the message
+	 * @param epoch Epoch of the received message
+	 * @param msg   The WRITE message to be processed
 	 */
-	private void writeReceived(Epoch epoch, int sender, byte[] value) {
+	private void writeReceived(Epoch epoch, ConsensusMessage msg) {
 		int cid = epoch.getConsensus().getId();
-		logger.debug("WRITE received from:{}, for consensus cId:{}", 
-				sender, cid);
-		epoch.setWrite(sender, value);
+		logger.debug("WRITE received from:{}, for consensus cId:{}", msg.getSender(), cid);
+		epoch.setWrite(msg.getSender(), msg.getValue());
+		epoch.addToWriteProof(msg);
 
-		computeWrite(cid, epoch, value);
+		computeWrite(cid, epoch, msg.getValue());
 	}
 
 	/**
@@ -410,9 +410,9 @@ public final class Acceptor {
 	 */
 	private void acceptReceived(Epoch epoch, ConsensusMessage msg) {
 		int cid = epoch.getConsensus().getId();
-		logger.debug("ACCEPT from " + msg.getSender() + " for consensus " + cid);
+        logger.debug("ACCEPT from {} for consensus {}", msg.getSender(), cid);
 		epoch.setAccept(msg.getSender(), msg.getValue());
-		epoch.addToProof(msg);
+		epoch.addToAcceptProof(msg);
 
 		computeAccept(cid, epoch, msg.getValue());
 	}
@@ -456,7 +456,7 @@ public final class Acceptor {
 			// Create the "FORWARD-DECISION" message
 			byte[] value = epoch.getConsensus().getDecision().getValue();
 			ConsensusMessage forwardDecision = factory.createForwardDecision(cid, epoch.getTimestamp(), value);
-			forwardDecision.setProof(epoch.getProof());
+			forwardDecision.setProof(epoch.getAcceptProof());
 
 			logger.debug("Attaching proof for forwarded decision: " + cid + " | " + value + " | " + forwardDecision.getProof());
 
@@ -487,7 +487,7 @@ public final class Acceptor {
 		// Create the "FORWARD-DECISION" message
 		byte[] value = epoch.getConsensus().getDecision().getValue();
 		ConsensusMessage forwardDecision = factory.createForwardDecision(cid, epoch.getTimestamp(), value);
-		forwardDecision.setProof(epoch.getProof());
+		forwardDecision.setProof(epoch.getAcceptProof());
 
 		logger.debug("Attaching proof for forwarded decision: " + cid + " | " + value + " | " + forwardDecision.getProof());
 
@@ -535,7 +535,7 @@ public final class Acceptor {
 
 				// Create and send a FWD-Decision message
 				ConsensusMessage forwardDecision = factory.createForwardDecision(cid, epoch.getTimestamp(), value);
-				forwardDecision.setProof(epoch.getProof());
+				forwardDecision.setProof(epoch.getAcceptProof());
 				communication.send(targets, forwardDecision);
 				executionManager.addForwarded(msg.getNumber(), msg.getSender());
 			}
@@ -583,7 +583,7 @@ public final class Acceptor {
 			decision.setDecisionEpoch(epoch);
 
 			// Attach proof to epoch
-			epoch.setProof((HashSet<ConsensusMessage>) msg.getProof());
+			epoch.setAcceptProof((HashSet<ConsensusMessage>) msg.getProof());
 
 			// Decide the epoch!
 			decide(epoch);
