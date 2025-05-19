@@ -59,13 +59,13 @@ public class ShutdownHookThread extends Thread {
             
             c = tomLayer.execManager.getConsensus(lastCons);
             
-            for (TimestampValuePair rv : c.getWriteSet()) {
-                if  (rv.getValue() != null && rv.getValue().length > 0)
-                    rv.setHashedValue(md.digest(rv.getValue()));
-            }
-            
-            buffer.append("\n\n\t -- Consensus state: \n\n\t\tETS=" + c.getEts() + " \n\t\tWriteSet=["+ c.getWriteSet()
-            + "] \n\t\t(VAL,TS)=["+c.getQuorumWrites() + "]");
+//            for (TimestampValuePair rv : c.getWriteSet()) {
+//                if  (rv.getValue() != null && rv.getValue().length > 0)
+//                    rv.setHashedValue(md.digest(rv.getValue()));
+//            }
+//
+            buffer.append("\n\n\t -- Consensus state: \n\n\t\tETS=" + c.getEts() +
+                    "] \n\t\t(VAL,TS)=["+c.getQuorumWrites() + "]");
             
             e = c.getLastEpoch();
             if(e != null){
@@ -79,14 +79,8 @@ public class ShutdownHookThread extends Thread {
         if(currentCons > -1) {
             
             c = tomLayer.execManager.getConsensus(currentCons);
-            
-            for (TimestampValuePair rv : c.getWriteSet()) {
-                if  (rv.getValue() != null && rv.getValue().length > 0)
-                    rv.setHashedValue(md.digest(rv.getValue()));
-            }
-            
-            buffer.append("\n\n\t -- Consensus state: \n\n\t\tETS=" + c.getEts() + " \n\t\tWriteSet=["+ c.getWriteSet()
-            + "] \n\t\t(VAL,TS)=["+c.getQuorumWrites() + "]");
+
+            buffer.append("\n\n\t -- Consensus state: \n\n\t\tETS=" + c.getEts() + "] \n\t\t(VAL,TS)=["+c.getQuorumWrites() + "]");
             
             e = c.getLastEpoch();
             if(e != null) {
