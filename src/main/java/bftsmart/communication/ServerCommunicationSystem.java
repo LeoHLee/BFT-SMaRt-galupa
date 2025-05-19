@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 
 import javax.crypto.SecretKey;
 
+import bftsmart.GALUPA.SlashManager;
 import bftsmart.communication.client.CommunicationSystemServerSide;
 import bftsmart.communication.client.CommunicationSystemServerSideFactory;
 import bftsmart.communication.client.RequestReceiver;
@@ -85,6 +86,10 @@ public class ServerCommunicationSystem extends Thread {
     //******* EDUARDO END **************//
     public void setAcceptor(Acceptor acceptor) {
         messageHandler.setAcceptor(acceptor);
+    }
+
+    public void setSlasher(SlashManager slasher) {
+        messageHandler.setSlasher(slasher);
     }
 
     public void setTOMLayer(TOMLayer tomLayer) {

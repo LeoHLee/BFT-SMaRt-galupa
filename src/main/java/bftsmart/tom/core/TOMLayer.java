@@ -16,6 +16,7 @@
  */
 package bftsmart.tom.core;
 
+import bftsmart.GALUPA.SlashManager;
 import bftsmart.clientsmanagement.ClientsManager;
 import bftsmart.clientsmanagement.RequestList;
 import bftsmart.communication.ServerCommunicationSystem;
@@ -65,6 +66,7 @@ public final class TOMLayer extends Thread implements RequestReceiver {
     //other components used by the TOMLayer (they are never changed)
     public ExecutionManager execManager; // Execution manager
     public Acceptor acceptor; // Acceptor role of the PaW algorithm
+    public SlashManager slashManager;
     private final ServerCommunicationSystem communication; // Communication system between replicas
     //private OutOfContextMessageThread ot; // Thread which manages messages that do not belong to the current consensus
     private final DeliveryThread dt; // Thread which delivers total ordered messages to the appication
@@ -130,7 +132,8 @@ public final class TOMLayer extends Thread implements RequestReceiver {
                     Acceptor a,
                     ServerCommunicationSystem cs,
                     ServerViewController controller,
-                    RequestVerifier verifier) {
+                    RequestVerifier verifier,
+                    SlashManager slashManager) {
 
         super("TOM Layer");
 
@@ -138,6 +141,7 @@ public final class TOMLayer extends Thread implements RequestReceiver {
         this.acceptor = a;
         this.communication = cs;
         this.controller = controller;
+        this.slashManager = slashManager;
 
         /*Tulio Ribeiro*/
         this.privateKey = this.controller.getStaticConf().getPrivateKey();
