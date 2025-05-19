@@ -403,7 +403,7 @@ public class LCManager {
                 new ObjectOutputStream(bOut).writeObject(unsigned);
             } catch (IOException ex) {
                 logger.error("LCManager.verifyQuorumWrites: Could not serialize message", ex);
-                return false;
+                continue;
             }
 
             byte[] data = bOut.toByteArray();
@@ -412,7 +412,7 @@ public class LCManager {
             boolean validSignature = TOMUtil.verifySignature(pubKey, data, signature);
             if (!validSignature) {
                 logger.warn("LCManager.verifyQuorumWrites:  Signature is invalid!");
-                return false;
+                continue;
             }
             replicaID_already_counted.add(msg.getSender());
         }
