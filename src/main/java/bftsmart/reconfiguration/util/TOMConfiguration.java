@@ -72,6 +72,10 @@ public class TOMConfiguration extends Configuration {
     private String keyStoreFile;
     private String [] enabledCiphers;
 
+    /* GALUPA by Leo_h */
+    private boolean galupaEnabled;
+    private double gossipP;
+
 
     /** Creates a new instance of TOMConfiguration */
     public TOMConfiguration(int processId, KeyLoader loader) {
@@ -432,6 +436,10 @@ public class TOMConfiguration extends Configuration {
                 clientInvokeOrderedTimeout = Integer.parseInt(s);
             }
 
+            galupaEnabled = Boolean.parseBoolean(configs.remove("system.galupa.enabled"));
+            s = configs.remove("system.galupa.gossip_p");
+            gossipP  = (s != null) ? Double.parseDouble(s) : 0;
+
         } catch (Exception e) {
             logger.error("Could not parse system configuration file",e);
         }
@@ -641,4 +649,11 @@ public class TOMConfiguration extends Configuration {
 		return enabledCiphers;
 	}
 
+    public double getGossipP() {
+        return gossipP;
+    }
+
+    public boolean isGalupaEnabled() {
+        return galupaEnabled;
+    }
 }
