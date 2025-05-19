@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import bftsmart.GALUPA.messages.LockQC;
 import bftsmart.consensus.Decision;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -382,7 +383,7 @@ public final class Acceptor {
 	 * 
 	 * @param cm   The consensus message to which the proof shall be set
      */
-	private void insertProof(ConsensusMessage cm) {
+	public void insertProof(ConsensusMessage cm) {
 		ByteArrayOutputStream bOut = new ByteArrayOutputStream(248);
 		try {
 			ObjectOutputStream obj = new ObjectOutputStream(bOut);
@@ -475,7 +476,8 @@ public final class Acceptor {
 	private void decide(Epoch epoch) {
 		if (epoch.getConsensus().getDecision().firstMessageProposed != null)
 			epoch.getConsensus().getDecision().firstMessageProposed.decisionTime = System.nanoTime();
-
+		if (tomLayer.slashManager != null)
+			tomLayer.slashManager.processQC(new LockQC(epoch.getAcceptProof()));
 		epoch.getConsensus().decided(epoch, true);
 	}
 

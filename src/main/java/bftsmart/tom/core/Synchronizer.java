@@ -5,6 +5,8 @@
  */
 package bftsmart.tom.core;
 
+import bftsmart.GALUPA.SlashManager;
+import bftsmart.GALUPA.messages.LimitQC;
 import bftsmart.communication.ServerCommunicationSystem;
 import bftsmart.consensus.Decision;
 import bftsmart.consensus.Epoch;
@@ -61,6 +63,8 @@ public class Synchronizer {
 
     // Manager of the leader change
     private final LCManager lcManager;
+
+    private final SlashManager slashManager;
     
     //Total order layer
     private final TOMLayer tom;
@@ -92,6 +96,7 @@ public class Synchronizer {
         this.requestsTimer = this.tom.requestsTimer;
         this.execManager = this.tom.execManager;
         this.controller = this.tom.controller;
+        this.slashManager = this.tom.slashManager;
         this.bb = this.tom.bb;
         this.communication = this.tom.getCommunication();
         this.stateManager = this.tom.stateManager;
@@ -99,7 +104,7 @@ public class Synchronizer {
         this.md = this.tom.md;
         
         this.outOfContextLC = new HashSet<>();
-	this.lcManager = new LCManager(this.tom,this.controller, this.md);
+	    this.lcManager = new LCManager(this.tom,this.controller, this.md);
     }
 
     public LCManager getLCManager() {
@@ -1018,6 +1023,9 @@ public class Synchronizer {
         int currentCID = lastHighestCID.getCID() + 1;
         logger.debug("Final stage of LC protocol");
         int me = this.controller.getStaticConf().getProcessId();
+        if (slashManager != null) {
+            slashManager.processQC(new LimitQC(signedCollects, currentCID));
+        }
         Consensus cons = null;
         Epoch e = null;
 
@@ -1213,8 +1221,10 @@ public class Synchronizer {
             // send a WRITE/ACCEPT message to the other replicas
             if (this.controller.getStaticConf().isBFT()) {
                 logger.info("Sending WRITE message for CID " + currentCID + ", timestamp " + e.getTimestamp() + ", value " + Arrays.toString(e.propValueHash));
+                ConsensusMessage writeMsg = acceptor.getFactory().createWrite(currentCID, e.getTimestamp(), e.propValueHash);
+                acceptor.insertProof(writeMsg);
                 communication.send(this.controller.getCurrentViewOtherAcceptors(),
-                        acceptor.getFactory().createWrite(currentCID, e.getTimestamp(), e.propValueHash));
+                        writeMsg);
                 e.writeSent();
             } else {
                 logger.info("Sending ACCEPT message for CID " + currentCID + ", timestamp " + e.getTimestamp() + ", value " + Arrays.toString(e.propValueHash));

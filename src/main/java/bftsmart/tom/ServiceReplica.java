@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
+import bftsmart.GALUPA.SlashManager;
+import bftsmart.GALUPA.record.SQLiteSlotDAO;
 import bftsmart.communication.ServerCommunicationSystem;
 import bftsmart.tom.core.ExecutionManager;
 import bftsmart.consensus.messages.MessageFactory;
@@ -104,8 +106,7 @@ public class ServiceReplica {
     
     /**
      * Constructor
-     * 
-     * @see bellow
+     *
      */
     public ServiceReplica(int id, Executable executor, Recoverable recoverer, RequestVerifier verifier, Replier replier) {
         this(id, "", executor, recoverer, verifier, replier, null);
@@ -113,8 +114,7 @@ public class ServiceReplica {
     
     /**
      * Constructor
-     * 
-     * @see bellow
+     *
      */
     public ServiceReplica(int id, Executable executor, Recoverable recoverer, RequestVerifier verifier, Replier replier, KeyLoader loader, Provider provider) {
         this(id, "", executor, recoverer, verifier, replier, loader);
@@ -444,8 +444,6 @@ public class ServiceReplica {
     /**
      * This method initializes the object
      *
-     * @param cs Server side communication System
-     * @param conf Total order messaging configuration
      */
     private void initTOMLayer() {
         if (tomStackCreated) { // if this object was already initialized, don't do it again
@@ -462,17 +460,32 @@ public class ServiceReplica {
         Acceptor acceptor = new Acceptor(cs, messageFactory, SVController);
         cs.setAcceptor(acceptor);
 
+        SlashManager galupa = null;
+
+        if (SVController.getStaticConf().isGalupaEnabled()) {
+            try {
+                galupa = new SlashManager(cs, new SQLiteSlotDAO("./config/galupa.sqlite"));
+                cs.setSlasher(galupa);
+            } catch (Exception e) {
+                logger.error("Error initializing Galupa", e);
+            }
+        }
+
         Proposer proposer = new Proposer(cs, messageFactory, SVController);
 
         ExecutionManager executionManager = new ExecutionManager(SVController, acceptor, proposer, id);
 
         acceptor.setExecutionManager(executionManager);
 
-        tomLayer = new TOMLayer(executionManager, this, recoverer, acceptor, cs, SVController, verifier);
+        tomLayer = new TOMLayer(executionManager, this, recoverer, acceptor, cs, SVController, verifier, galupa);
 
         executionManager.setTOMLayer(tomLayer);
 
         SVController.setTomLayer(tomLayer);
+
+        if (galupa != null) {
+            galupa.setTOMLayer(tomLayer);
+        }
 
         cs.setTOMLayer(tomLayer);
         cs.setRequestReceiver(tomLayer);
