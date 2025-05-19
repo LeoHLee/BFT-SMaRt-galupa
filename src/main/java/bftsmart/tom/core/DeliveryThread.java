@@ -279,7 +279,7 @@ public final class DeliveryThread extends Thread {
 						regenciesIds[count] = d.getRegency();
 
 						CertifiedDecision cDec = new CertifiedDecision(this.controller.getStaticConf().getProcessId(),
-								d.getConsensusId(), d.getValue(), d.getDecisionEpoch().proof);
+								d.getConsensusId(), d.getValue(), d.getDecisionEpoch().acceptProof);
 						cDecs[count] = cDec;
 
 						// cons.firstMessageProposed contains the performance counters
