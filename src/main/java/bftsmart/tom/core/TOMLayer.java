@@ -493,7 +493,6 @@ public final class TOMLayer extends Thread implements RequestReceiver {
                     Epoch epoch = consensus.getEpoch(0, controller);
                     epoch.propValue = value;
                     epoch.propValueHash = computeHash(value);
-                    epoch.getConsensus().addWritten(value);
                     epoch.deserializedPropValue = checkProposedValue(value, true);
                     epoch.getConsensus().getDecision().firstMessageProposed = epoch.deserializedPropValue[0];
                     dec.setDecisionEpoch(epoch);

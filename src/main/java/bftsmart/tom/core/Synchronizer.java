@@ -99,7 +99,7 @@ public class Synchronizer {
         this.md = this.tom.md;
         
         this.outOfContextLC = new HashSet<>();
-	    this.lcManager = new LCManager(this.tom,this.controller, this.md);
+	this.lcManager = new LCManager(this.tom,this.controller, this.md);
     }
 
     public LCManager getLCManager() {
@@ -223,13 +223,15 @@ public class Synchronizer {
     // ahead of the replica's expected regency
     private void processSTOPDATA(LCMessage msg, int regency) {
 
-        //TODO: It is necessary to verify the proof of the last decided consensus and the signature of the state of the current consensus!
+        //TODO: It is necessary to verify the decProof of the last decided consensus and the signature of the state of the current consensus!
         CertifiedDecision lastData = null;
         SignedObject signedCollect = null;
+        CollectData collectData;
 
         int last = -1;
         byte[] lastValue = null;
-        Set<ConsensusMessage> proof = null;
+        Set<ConsensusMessage> decProof = null;
+        HashSet<ConsensusMessage> writtenProof;
 
         ByteArrayInputStream bis;
         ObjectInputStream ois;
@@ -244,21 +246,25 @@ public class Synchronizer {
                 last = ois.readInt();
 
                 lastValue = (byte[]) ois.readObject();
-                proof = (Set<ConsensusMessage>) ois.readObject();
+                decProof = (Set<ConsensusMessage>) ois.readObject();
 
                 //TODO: Proof is missing!
             }
 
-            lastData = new CertifiedDecision(msg.getSender(), last, lastValue, proof);
+            lastData = new CertifiedDecision(msg.getSender(), last, lastValue, decProof);
 
             lcManager.addLastCID(regency, lastData);
 
             signedCollect = (SignedObject) ois.readObject();
+            writtenProof = (HashSet<ConsensusMessage>) ois.readObject();
 
             ois.close();
             bis.close();
 
-            lcManager.addCollect(regency, signedCollect);
+            collectData = (CollectData)signedCollect.getObject();
+            if (lcManager.verifyQuorumWrites(collectData.getQuorumWrites(), collectData.getCid(), writtenProof)) {
+                lcManager.addCollect(regency, signedCollect, writtenProof);
+            }
 
             int byzantineQuorum = (controller.getCurrentViewN() + controller.getCurrentViewF()) / 2;
             int cftQuorum = (controller.getCurrentViewN()) / 2;
@@ -291,6 +297,7 @@ public class Synchronizer {
         CertifiedDecision lastHighestCID = null;
         int currentCID = -1;
         HashSet<SignedObject> signedCollects = null;
+        HashSet<ConsensusMessage> highestProof = null;
         byte[] propose = null;
         int batchSize = -1;
 
@@ -304,6 +311,7 @@ public class Synchronizer {
 
             lastHighestCID = (CertifiedDecision) ois.readObject();
             signedCollects = (HashSet<SignedObject>) ois.readObject();
+            highestProof = (HashSet<ConsensusMessage>) ois.readObject();
             propose = (byte[]) ois.readObject();
             batchSize = ois.readInt();
 
@@ -312,7 +320,8 @@ public class Synchronizer {
             currentCID = lastHighestCID.getCID() + 1;
 
             // Is the predicate "sound" true? Is the certificate for LastCID valid?
-            if (lcManager.sound(lcManager.selectCollects(regency, currentCID)) && (!controller.getStaticConf().isBFT() || lcManager.hasValidProof(lastHighestCID))) {
+            if (lcManager.sound(lcManager.selectCollects(regency, currentCID), currentCID, highestProof) &&
+                    (!controller.getStaticConf().isBFT() || lcManager.hasValidProof(lastHighestCID))) {
 
                 finalise(regency, lastHighestCID, signedCollects, propose, batchSize, false);
             }
@@ -611,23 +620,23 @@ public class Synchronizer {
                         logger.debug("Incrementing ets of consensus " + cons.getId() + " to " + regency);
 
                         TimestampValuePair quorumWrites;
+                        HashSet<ConsensusMessage> proof;
+
                         if (cons.getQuorumWrites() != null) {
 
                             quorumWrites = cons.getQuorumWrites();
-
+                            proof = cons.getQuorumWritesProof();
                         } else {
-
                             quorumWrites = new TimestampValuePair(0, new byte[0]);
+                            proof = new HashSet<>();
                         }
 
-                        HashSet<TimestampValuePair> writeSet = cons.getWriteSet();
-
-                        //CollectData collect = new CollectData(this.controller.getStaticConf().getProcessId(), in, ets, quorumWrites, writeSet);
-                        CollectData collect = new CollectData(this.controller.getStaticConf().getProcessId(), in, regency, quorumWrites, writeSet);
+                        CollectData collect = new CollectData(this.controller.getStaticConf().getProcessId(), in, regency, quorumWrites);
 
                         SignedObject signedCollect = tom.sign(collect);
 
                         out.writeObject(signedCollect);
+                        out.writeObject(proof);
 
                     } else {
 
@@ -643,11 +652,12 @@ public class Synchronizer {
                         logger.debug("Incrementing ets of consensus " + cons.getId() + " to " + regency);
 
                         //CollectData collect = new CollectData(this.controller.getStaticConf().getProcessId(), last + 1, ets, new TimestampValuePair(0, new byte[0]), new HashSet<TimestampValuePair>());
-                        CollectData collect = new CollectData(this.controller.getStaticConf().getProcessId(), last + 1, regency, new TimestampValuePair(0, new byte[0]), new HashSet<TimestampValuePair>());
+                        CollectData collect = new CollectData(this.controller.getStaticConf().getProcessId(), last + 1, regency, new TimestampValuePair(0, new byte[0]));
                         
                         SignedObject signedCollect = tom.sign(collect);
 
                         out.writeObject(signedCollect);
+                        out.writeObject(new HashSet<>());
 
                     }
 
@@ -694,6 +704,7 @@ public class Synchronizer {
                 logger.debug("I'm the leader for this new regency");
                 CertifiedDecision lastDec = null;
                 CollectData collect = null;
+                HashSet<ConsensusMessage> quorumWritesProof;
 
                 Consensus cons = null;
                 
@@ -754,14 +765,14 @@ public class Synchronizer {
                     if (cons.getQuorumWrites() != null) {
 
                         quorumWrites = cons.getQuorumWrites();
+                        quorumWritesProof = cons.getQuorumWritesProof();
                     } else {
                         quorumWrites = new TimestampValuePair(0, new byte[0]);
+                        quorumWritesProof = new HashSet<>();
                     }
 
-                    HashSet<TimestampValuePair> writeSet = cons.getWriteSet();
-
                     //collect = new CollectData(this.controller.getStaticConf().getProcessId(), in, ets, quorumWrites, writeSet);
-                    collect = new CollectData(this.controller.getStaticConf().getProcessId(), in, regency, quorumWrites, writeSet);
+                    collect = new CollectData(this.controller.getStaticConf().getProcessId(), in, regency, quorumWrites);
 
                 } else {
 
@@ -777,12 +788,13 @@ public class Synchronizer {
                     logger.debug("Incrementing ets of consensus " + cons.getId() + " to " + regency);
 
                     //collect = new CollectData(this.controller.getStaticConf().getProcessId(), last + 1, ets, new TimestampValuePair(0, new byte[0]), new HashSet<TimestampValuePair>());
-                    collect = new CollectData(this.controller.getStaticConf().getProcessId(), last + 1, regency, new TimestampValuePair(0, new byte[0]), new HashSet<TimestampValuePair>());
+                    collect = new CollectData(this.controller.getStaticConf().getProcessId(), last + 1, regency, new TimestampValuePair(0, new byte[0]));
+                    quorumWritesProof = new HashSet<>();
                 }
 
                 SignedObject signedCollect = tom.sign(collect);
 
-                lcManager.addCollect(regency, signedCollect);
+                lcManager.addCollect(regency, signedCollect, quorumWritesProof);
 
                 // the replica might have received STOPDATAs that were out of context at the time they were received, but now can be processed
                 Set<LCMessage> stopdatas = getOutOfContextLC(TOMUtil.STOPDATA, regency);
@@ -919,13 +931,15 @@ public class Synchronizer {
 
         CertifiedDecision lastHighestCID = lcManager.getHighestLastCID(regency);
 
+
         int currentCID = lastHighestCID.getCID() + 1;
+        HashSet<ConsensusMessage> highestProof = lcManager.getHighestProof(regency, currentCID);
         HashSet<SignedObject> signedCollects = null;
         byte[] propose = null;
         int batchSize = -1;
 
         // normalize the collects and apply to them the predicate "sound"
-        if (lcManager.sound(lcManager.selectCollects(regency, currentCID))) {
+        if (lcManager.sound(lcManager.selectCollects(regency, currentCID), currentCID, highestProof)) {
 
             logger.debug("Sound predicate is true");
 
@@ -945,6 +959,7 @@ public class Synchronizer {
 
 		//TODO: Missing: serialization of the proof?
                 out.writeObject(signedCollects);
+                out.writeObject(highestProof);
                 out.writeObject(propose);
                 out.writeInt(batchSize);
 
@@ -1101,7 +1116,7 @@ public class Synchronizer {
         byte[] tmpval = null;
         HashSet<CollectData> selectedColls = lcManager.selectCollects(signedCollects, currentCID, regency);
 
-        tmpval = lcManager.getBindValue(selectedColls);
+        tmpval = lcManager.getQuorumHighest(selectedColls).getValue();
         logger.debug("Trying to find a binded value");
 
         // If such value does not exist, obtain the value written by the new leader
@@ -1160,11 +1175,6 @@ public class Synchronizer {
                 e.clear();
             }
             
-            /********* LEADER CHANGE CODE ********/
-            cons.removeWritten(tmpval);
-            cons.addWritten(tmpval);
-            /*************************************/
-            
             byte[] hash = tom.computeHash(tmpval);
             e.propValueHash = hash;
             e.propValue = tmpval;
@@ -1185,8 +1195,8 @@ public class Synchronizer {
                 e.setAccept(me, hash);
 
                 /********* LEADER CHANGE CODE ********/
-                logger.debug("[CFT Mode] Setting consensus " + currentCID + " QuorumWrite tiemstamp to " + e.getConsensus().getEts() + " and value " + Arrays.toString(hash));
- 	        e.getConsensus().setQuorumWrites(hash);
+                logger.debug("[CFT Mode] Setting consensus " + currentCID + " QuorumWrite timestamp to " + e.getConsensus().getEts() + " and value " + Arrays.toString(hash));
+ 	        e.getConsensus().setQuorumWrites(hash, null);
                 /*************************************/
 
             }
@@ -1198,7 +1208,7 @@ public class Synchronizer {
             if (iAmLeader) {
                 logger.debug("Waking up proposer thread");
                 tom.imAmTheLeader();
-            } // waik up the thread that propose values in normal operation
+            } // wake up the thread that propose values in normal operation
 
             // send a WRITE/ACCEPT message to the other replicas
             if (this.controller.getStaticConf().isBFT()) {

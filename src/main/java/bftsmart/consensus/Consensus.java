@@ -15,12 +15,12 @@ limitations under the License.
 */
 package bftsmart.consensus;
 
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 
+import bftsmart.consensus.messages.ConsensusMessage;
 import bftsmart.tom.core.ExecutionManager;
 import bftsmart.reconfiguration.ServerViewController;
 import org.slf4j.Logger;
@@ -40,7 +40,6 @@ public class Consensus {
     private Decision decision; // Decision instance to which this consensus works for
     private HashMap<Integer,Epoch> epochs = new HashMap<Integer,Epoch>(2);
     private ReentrantLock epochsLock = new ReentrantLock(); // Lock for concurrency control
-    private ReentrantLock writeSetLock = new ReentrantLock(); //lock for this consensus write set
 
     private boolean decided; // Is this consensus decided?
     private int decisionEpoch = -1; // epoch at which a decision was made
@@ -48,7 +47,7 @@ public class Consensus {
     //NEW ATTRIBUTES FOR THE LEADER CHANGE
     private int ets = 0;
     private TimestampValuePair quorumWrites = null;
-    private HashSet<TimestampValuePair> writeSet = new HashSet<TimestampValuePair>();
+    private HashSet<ConsensusMessage> quorumWritesProof = null;
 
     public ReentrantLock lock = new ReentrantLock(); //this consensus lock (called by other classes)
     
@@ -98,7 +97,7 @@ public class Consensus {
     }
 
     /**
-     * Gets a epoch associated with this consensus
+     * Gets an epoch associated with this consensus
      * @param timestamp The timestamp of the epoch
      * @param controller The view controller for the replicas
      * @return The epoch
@@ -108,7 +107,7 @@ public class Consensus {
     }
 
     /**
-     * Gets a epoch associated with this consensus
+     * Gets an epoch associated with this consensus
      * @param timestamp The number of the epoch
      * @param create if the epoch is to be created if not existent
      * @param controller The view controller for the replicas
@@ -159,10 +158,12 @@ public class Consensus {
     /**
      * Store the value read from a Byzantine quorum of WRITES
      * @param value
+     * @param proof a Byzantine quorum of WRITES in ets
      */
-    public void setQuorumWrites(byte[] value) {
+    public void setQuorumWrites(byte[] value, HashSet<ConsensusMessage> proof) {
 
         quorumWrites = new TimestampValuePair(ets, value);
+        quorumWritesProof = proof;
     }
 
     /**
@@ -176,36 +177,13 @@ public class Consensus {
     }
 
     /**
-     * Add a value that shall be written to the writeSet
-     * @param value Value to write to the writeSet
+     * Return a Byzantine quorum of WRITES for the value in quorumWrites
+     * @return a Byzantine quorum of WRITE messages
      */
-    public void addWritten(byte[] value) {
-
-        writeSetLock.lock();
-        writeSet.add(new TimestampValuePair(ets, value));
-        writeSetLock.unlock();
+    public HashSet<ConsensusMessage> getQuorumWritesProof() {
+        return quorumWritesProof;
     }
 
-    /**
-     * Remove an already writte value from  writeSet
-     * @param value valor a remover do writeSet
-     */
-    public void removeWritten(byte[] value) {
-
-        writeSetLock.lock();
-        
-        Set<TimestampValuePair> temp = (HashSet<TimestampValuePair>) writeSet.clone();
-        
-        for (TimestampValuePair rv : temp) {
-
-            if (Arrays.equals(rv.getValue(), value)) writeSet.remove(rv);
-        }
-        writeSetLock.unlock();
-
-    }
-    public HashSet<TimestampValuePair> getWriteSet() {
-        return (HashSet<TimestampValuePair>) writeSet.clone(); 
-    }
     /**
      * Creates an epoch associated with this consensus, with the specified timestamp
      * @param timestamp The timestamp to associated to this epoch
@@ -223,7 +201,7 @@ public class Consensus {
         return epoch;
     }
     /**
-     * Creates a epoch associated with this consensus, supposedly the next
+     * Creates an epoch associated with this consensus, supposedly the next
      * @param recManager The replica's ServerViewController
      * @return The epoch
      */

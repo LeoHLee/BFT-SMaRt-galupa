@@ -19,7 +19,6 @@ import java.io.Externalizable;
 import java.io.IOException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
-import java.util.HashSet;
 
 import bftsmart.consensus.TimestampValuePair;
 
@@ -34,7 +33,6 @@ public class CollectData implements Externalizable {
     private int cid; // consensus id
     private int ets; // consensus ETS
     private TimestampValuePair quorumWrites; // last value recevied from a Byzantine quorum of WRITEs
-    private HashSet<TimestampValuePair> writeSet; // values written by the replica
     
     /**
      * Empty constructor
@@ -44,7 +42,6 @@ public class CollectData implements Externalizable {
         cid = -1;
         ets = -1;
         quorumWrites = null;
-        writeSet = null;
     }
 
     /**
@@ -54,15 +51,13 @@ public class CollectData implements Externalizable {
      * @param cid Consensus id
      * @param ets Consensus ETS
      * @param quorumWrites last value received from a Byzantine quorum of WRITEs
-     * @param writeSet values written by the replica
      */
-    public CollectData(int pid, int cid, int ets, TimestampValuePair quorumWrites, HashSet<TimestampValuePair> writeSet) {
+    public CollectData(int pid, int cid, int ets, TimestampValuePair quorumWrites) {
         
         this.pid = pid;
         this.cid = cid;
         this.ets = ets;
         this.quorumWrites = quorumWrites;
-        this.writeSet = writeSet;
     }
 
     /**
@@ -97,14 +92,6 @@ public class CollectData implements Externalizable {
         return quorumWrites;
     }
 
-    /**
-     * Get set of values written by the replica
-     * @return set of values written by the replica
-     */
-    public HashSet<TimestampValuePair> getWriteSet() {
-        return writeSet;
-    }
-
     public boolean equals(Object obj) {
 
         if (obj instanceof CollectData) {
@@ -127,7 +114,6 @@ public class CollectData implements Externalizable {
         out.writeInt(cid);
         out.writeInt(ets);
         out.writeObject(quorumWrites);
-        out.writeObject(writeSet);
     }
 
     public void readExternal(ObjectInput in) throws IOException, ClassNotFoundException{
@@ -136,6 +122,5 @@ public class CollectData implements Externalizable {
         cid = in.readInt();
         ets = in.readInt();
         quorumWrites = (TimestampValuePair) in.readObject();
-        writeSet = (HashSet<TimestampValuePair>) in.readObject();
     }
 }

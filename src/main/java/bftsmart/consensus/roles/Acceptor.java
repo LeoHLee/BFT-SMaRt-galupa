@@ -210,7 +210,6 @@ public final class Acceptor {
 			epoch.propValueHash = tomLayer.computeHash(value);
 
 			/*** LEADER CHANGE CODE ********/
-			epoch.getConsensus().addWritten(value);
 			logger.trace("I have written value " + Arrays.toString(epoch.propValueHash) + " in consensus instance "
 					+ cid + " with timestamp " + epoch.getConsensus().getEts());
 			/*****************************************/
@@ -240,6 +239,7 @@ public final class Acceptor {
 					logger.debug("Sending WRITE for cId:{}, I am:{}", cid, me);
 					ConsensusMessage writeMsg = factory.createWrite(cid, epoch.getTimestamp(), epoch.propValueHash);
 					insertProof(writeMsg);
+					epoch.addToWriteProof(writeMsg);
 					communication.send(this.controller.getCurrentViewOtherAcceptors(), writeMsg);
 
 					epoch.writeSent();
@@ -254,9 +254,9 @@ public final class Acceptor {
 					epoch.getConsensus().getDecision().firstMessageProposed.acceptSentTime = System.nanoTime();
 
 					/**** LEADER CHANGE CODE! ******/
-					logger.debug("[CFT Mode] Setting consensus " + cid + " QuorumWrite tiemstamp to "
+					logger.debug("[CFT Mode] Setting consensus " + cid + " QuorumWrite timestamp to "
 							+ epoch.getConsensus().getEts() + " and value " + Arrays.toString(epoch.propValueHash));
-					epoch.getConsensus().setQuorumWrites(epoch.propValueHash);
+					epoch.getConsensus().setQuorumWrites(epoch.propValue, epoch.getWriteProof());
 					/*****************************************/
 
 					communication.send(this.controller.getCurrentViewOtherAcceptors(),
@@ -312,7 +312,7 @@ public final class Acceptor {
 				/**** LEADER CHANGE CODE! ******/
 				logger.debug("Setting consensus " + cid + " QuorumWrite timestamp to " + epoch.getConsensus().getEts()
 						+ " and value " + Arrays.toString(value));
-				epoch.getConsensus().setQuorumWrites(value);
+				epoch.getConsensus().setQuorumWrites(epoch.propValue, epoch.getWriteProof());
 				/*****************************************/
 
 				if (epoch.getConsensus().getDecision().firstMessageProposed != null) {
