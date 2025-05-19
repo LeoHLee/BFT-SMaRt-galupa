@@ -28,6 +28,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
 
+import bftsmart.consensus.messages.MessageFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -64,6 +65,7 @@ public class LCManager {
     private HashMap<Integer,HashSet<Integer>> stops;
     private HashMap<Integer,HashSet<CertifiedDecision>> lastCIDs;
     private HashMap<Integer,HashSet<SignedObject>> collects;
+    private HashMap<Integer, HashSet<HashSet<ConsensusMessage>>> quorumWriteProofs;
 
     //stuff from the TOM layer that this object needs
     private ServerViewController SVController;
@@ -89,6 +91,7 @@ public class LCManager {
         this.stops = new HashMap<>();
         this.lastCIDs = new HashMap<>();
         this.collects = new HashMap<>();
+        this.quorumWriteProofs = new HashMap<>();
 
         this.SVController = SVController;
         this.md = md;
@@ -312,13 +315,18 @@ public class LCManager {
      * Keep collect from an incoming SYNC message
      * @param regency the current regency
      * @param signedCollect the signed collect data
+     * @param quorumWriteProof a quorum of WRITE messages proving collect.quorumWrites
      */
-    public void addCollect(int regency, SignedObject signedCollect) {
+    public void addCollect(int regency, SignedObject signedCollect, HashSet<ConsensusMessage> quorumWriteProof) {
 
         HashSet<SignedObject> c = collects.get(regency);
         if (c == null) c = new HashSet<SignedObject>();
         c.add(signedCollect);
         collects.put(regency, c);
+        HashSet<HashSet<ConsensusMessage>> proofSet = quorumWriteProofs.get(regency);
+        if (proofSet == null) proofSet = new HashSet<>();
+        proofSet.add(quorumWriteProof);
+        quorumWriteProofs.put(regency, proofSet);
     }
     
     /**
@@ -331,7 +339,10 @@ public class LCManager {
         collects.keySet().toArray(keys);
 
         for (int i = 0; i < keys.length; i++) {
-            if (keys[i] <= regency) collects.remove(keys[i]);
+            if (keys[i] <= regency) {
+                collects.remove(keys[i]);
+                quorumWriteProofs.remove(keys[i]);
+            }
         }
     }
     
@@ -364,77 +375,104 @@ public class LCManager {
 
         collects.put(regency, colls);
     }
+
+    /**
+     * Verify if the quorum writes are valid
+     * @param quorumWrites timestamp and value of the quorum written proposal
+     * @param cid Consensus ID of the quorum written proposal
+     * @param proof a quorum of WRITE messages
+     * @return true if the WRITE messages are for the given proposal,
+     *         and are well-signed
+     */
+    public boolean verifyQuorumWrites(TimestampValuePair quorumWrites, int cid, HashSet<ConsensusMessage> proof) {
+        if (!SVController.getStaticConf().isBFT()) {
+            return true;
+        }
+        if (quorumWrites.getTimestamp() == 0) {
+            return true;
+        }
+        int ts = quorumWrites.getTimestamp();
+        byte[] value = quorumWrites.getValue();
+        byte[] hashedValue = tomLayer.computeHash(value);
+        HashSet<Integer> replicaID_already_counted = new HashSet<>();
+        for (ConsensusMessage msg : proof) {
+            ConsensusMessage unsigned = new ConsensusMessage(MessageFactory.WRITE, cid,
+                    ts, msg.getSender(), hashedValue);
+            ByteArrayOutputStream bOut = new ByteArrayOutputStream(248);
+            try {
+                new ObjectOutputStream(bOut).writeObject(unsigned);
+            } catch (IOException ex) {
+                logger.error("LCManager.verifyQuorumWrites: Could not serialize message", ex);
+                return false;
+            }
+
+            byte[] data = bOut.toByteArray();
+            byte[] signature = (byte[]) msg.getProof();
+            PublicKey pubKey = SVController.getStaticConf().getPublicKey(msg.getSender());
+            boolean validSignature = TOMUtil.verifySignature(pubKey, data, signature);
+            if (!validSignature) {
+                logger.warn("LCManager.verifyQuorumWrites:  Signature is invalid!");
+                return false;
+            }
+            replicaID_already_counted.add(msg.getSender());
+        }
+
+        if (replicaID_already_counted.size() > SVController.getQuorum()) {
+            return true;
+        } else {
+            logger.warn("LCManager.verifyQuorumWrites:  Quorum not reached!");
+            return false;
+        }
+    }
+
+    /**
+     * Called by leader to find a quorum of WRITES with the highest regency in a given consensus
+     * @param regency The regency to change into
+     * @param currentCID The CID of the current consensus
+     * @return a quorum of WRITES with the highest regency
+     */
+    public HashSet<ConsensusMessage> getHighestProof(int regency, int currentCID) {
+        HashSet<HashSet<ConsensusMessage>> proofSet = quorumWriteProofs.get(regency);
+        int maxEpoch = 0;
+        HashSet<ConsensusMessage> highestProof = new HashSet<>();
+        for (HashSet<ConsensusMessage> proof : proofSet) {
+            int epoch = 0;
+            for (ConsensusMessage msg : proof) {
+                if(msg.getNumber() != currentCID) {
+                    break;
+                }
+                epoch = msg.getEpoch();
+                break;
+            }
+            if (epoch > maxEpoch) {
+                maxEpoch = epoch;
+                highestProof = proof;
+            }
+        }
+        return highestProof;
+    }
+
     /**
      * The all-important predicate "sound". This method must receive a set of collects that were
      * filtered using the method selectCollects()
      *
-     * @param collects the collect data to which to apply the predicate.
+     * @param collects The collect data to which to apply the predicate.
+     * @param cid Current consensus.
+     * @param highestProof A quorum of WRITEs that proves the quorumWrites with highest timestamp
      * @return See Cachin's 'Yet Another Visit to Paxos' (April 2011), page 11
      * 
      * In addition, see pages 252 and 253 from "Introduction to Reliable and Secure Distributed Programming"
      */
-    public boolean sound(HashSet<CollectData> collects) {
-
-        logger.debug("I collected the context from " + collects.size() + " replicas");
-        
-        if (collects == null) return false;
-        
-        HashSet<Integer> timestamps = new HashSet<Integer>();
-        HashSet<byte[]> values = new HashSet<byte[]>();
-
-        for (CollectData c : collects) { // organize all existing timestamps and values separately
-            
-            logger.debug("Context for replica "+c.getPid()+": CID["+c.getCid()+"] WRITESET["+c.getWriteSet()+"] (VALTS,VAL)[" + c.getQuorumWrites() +"]");
-            
-            timestamps.add(c.getQuorumWrites().getTimestamp()); //store timestamp received from a Byzantine quorum of WRITES
-            
-            // store value received from a Byzantine quorum of WRITES, unless it is an empty value
-            if (!Arrays.equals(c.getQuorumWrites().getValue(), new byte[0])) {
-                boolean insert = true; // this loop avoids putting duplicated values in the set
-                for (byte[] b : values) {
-
-                    if (Arrays.equals(b, c.getQuorumWrites().getValue())) {
-                        insert = false;
-                        break;
-                    }
-                }
-                if (insert) values.add(c.getQuorumWrites().getValue());
-            }
-            for (TimestampValuePair rv : c.getWriteSet()) { // store all timestamps and written values
-                timestamps.add(rv.getTimestamp());
-
-                boolean insert = true; // this loop avoids putting duplicated values in the set
-                for (byte[] b : values) {
-
-                    if (Arrays.equals(b, rv.getHashedValue())) {
-                        insert = false;
-                        break;
-                    }
-                }
-                if (insert) values.add(rv.getHashedValue());
-            }
-
-        }
-
-        logger.debug("number of timestamps: "+timestamps.size());
-        logger.debug("number of values: "+values.size());
-
-        // after having organized all timestamps and values, properly apply the predicate
-        for (int r : timestamps) {
-            for (byte[] v : values) {
-
-                logger.debug("testing predicate BIND for timestamp/value pair (" + r + " , " + Arrays.toString(v) + ")");
-                if (binds(r, v, collects)) {
-
-                    logger.debug("Predicate BIND is true for timestamp/value pair (" + r + " , " + Arrays.toString(v) + ")");
-                    logger.debug("Predicate SOUND is true for the for context collected from N-F replicas");
-                    return true;
-                }
-            }
-        }
+    public boolean sound(HashSet<CollectData> collects, int cid, HashSet<ConsensusMessage> highestProof) {
 
         logger.debug("No timestamp/value pair passed on the BIND predicate");
-        
+
+        TimestampValuePair quorumHighest = getQuorumHighest(collects);
+        if (quorumHighest != null && quorumHighest.getTimestamp() > 0 &&
+                verifyQuorumWrites(quorumHighest, cid, highestProof)) {
+            return true;
+        }
+
         boolean unbound = unbound(collects);
         
         if (unbound) {
@@ -446,101 +484,38 @@ public class LCManager {
     }
 
     /**
-     * The predicate "binds". This method must receive a set of collects that were
-     * filtered using the method selectCollects()
-     *
-     * @param timestamp the timestamp to search for
-     * @param value the value to search for
-     * @param collects the collect data to which to apply the predicate.
-     * @return See Cachin's 'Yet Another Visit to Paxos' (April 2011), page 11
-     * 
-     * In addition, see pages 252 and 253 from "Introduction to Reliable and Secure Distributed Programming"
-     */
-    public boolean binds(int timestamp, byte[] value, HashSet<CollectData> collects) {
-
-        if (value == null || collects == null) {
-            logger.debug("Received null objects, returning false");
-            return false;
-        }
-        
-        if (!(collects.size() >= (SVController.getCurrentViewN() - SVController.getCurrentViewF()))) {
-            logger.debug("Less than N-F contexts collected from replicas, returning false");
-            return false;
-        }
-
-        return (quorumHighest(timestamp, value, collects) && certifiedValue(timestamp, value, collects));
-
-    }
-
-    /**
-     * Return a value that is "bind", that is different from null, and
-     * with a timestamp greater or equal to zero
+     * Return the quorumWrites pair with the highest timestamp among collect data
      * @param collects Set of collects from which to determine the value
-     * @return The bind value
-     * 
-     * See Cachin's 'Yet Another Visit to Paxos' (April 2011), page 11
-     * Also, see pages 252 and 253 from "Introduction to Reliable and Secure Distributed Programming"
+     * @return The timestamp value pair with the highest timestamp
      */
-    public byte[] getBindValue(HashSet<CollectData> collects) {
+    public TimestampValuePair getQuorumHighest(HashSet<CollectData> collects) {
 
         if (collects == null) return null;
 
-        HashSet<Integer> timestamps = new HashSet<>();
-        HashSet<byte[]> values = new HashSet<>();
-
-        for (CollectData c : collects) { // organize all existing timestamps and values separately
-
-            timestamps.add(c.getQuorumWrites().getTimestamp()); //store timestamp received from a Byzantine quorum of writes
-            
-            // store value received from a Byzantine quorum of writes, unless it is an empty value
-            if (!Arrays.equals(c.getQuorumWrites().getValue(), new byte[0])) {
-                boolean insert = true; // this loops avoids putting duplicated values in the set
-                for (byte[] b : values) {
-
-                    if (Arrays.equals(b, c.getQuorumWrites().getValue())) {
-                        insert = false;
-                        break;
-                    }
-                }
-                if (insert) values.add(c.getQuorumWrites().getValue());
-            }
-            for (TimestampValuePair rv : c.getWriteSet()) { // store all timestamps and written values
-                timestamps.add(rv.getTimestamp());
-
-                boolean insert = true; // this loops avoids putting duplicated values in the set
-                for (byte[] b : values) {
-
-                    if (Arrays.equals(b, rv.getHashedValue())) {
-                        insert = false;
-                        break;
-                    }
-                }
-                if (insert) values.add(rv.getHashedValue());
-            }
-
-        }
-
-        // after having organized all timestamps and values, properly apply the predicate
-        for (int r : timestamps) {
-            for (byte[] v : values) {
-
-                if (r >= 0 && binds(r, v, collects)) { // do we have a value that satisfies the predicate?
-                    
-                    // as we are handling hashes, we have to find the original value
-                    for (CollectData c : collects) {
-                        for (TimestampValuePair rv : c.getWriteSet()) {
-
-                            if (rv.getValue() != null && Arrays.equals(v, rv.getHashedValue())) {
-                                return rv.getValue();
-                            }
-
-                        }
-                    }
-                }
+        TimestampValuePair highest = new TimestampValuePair(0, new byte[0]);
+        for (CollectData c : collects) {
+            if (c.getQuorumWrites().getTimestamp() > highest.getTimestamp()) {
+                highest = c.getQuorumWrites();
             }
         }
 
-        return null;
+        int count = 0;
+
+        for (CollectData c : collects) {
+            if (c.getQuorumWrites().getTimestamp() < highest.getTimestamp()) {
+                count++;
+            }
+            if (c.getQuorumWrites().getTimestamp() == highest.getTimestamp() &&
+                    Arrays.equals(c.getQuorumWrites().getValue(), highest.getValue())) {
+                count++;
+            }
+        }
+
+        if (count > SVController.getQuorum()) {
+            return highest;
+        } else {
+            return null;
+        }
     }
 
     /**
@@ -577,99 +552,6 @@ public class LCManager {
         }
         return unbound;
         
-    }
-
-    /**
-     * The predicate "quorumHighest". This method must receive a set of collects that were
-     * filtered using the method selectCollects()
-     *
-     * @param timestamp the timestamp to search for
-     * @param value the value to search for
-     * @param collects the collect data to which to apply the predicate.
-     * @return See Cachin's 'Yet Another Visit to Paxos' (April 2011), pages 10-11
-     * 
-     * In addition, see pages 252 and 253 from "Introduction to Reliable and Secure Distributed Programming"
-     */
-    public boolean quorumHighest(int timestamp, byte[] value, HashSet<CollectData> collects) {
-
-        if (collects == null || value == null) return false;
-
-        boolean appears = false;
-        boolean quorum = false;
-
-        for (CollectData c : collects) {
-
-            if (c.getQuorumWrites().getTimestamp() == timestamp && Arrays.equals(value, c.getQuorumWrites().getValue())) {
-
-                appears = true;
-                break;
-            }
-        }
-
-        if (appears) logger.debug("timestamp/value pair (" + timestamp + " , " + Arrays.toString(value) + ") appears in at least one replica context");
-        
-        int count = 0;
-        for (CollectData c : collects) {
-
-            //bftsmart.tom.util.Logger.println("\t\t[QUORUM HIGHEST] ts' < ts : " + (c.getQuorumWrites().getTimestamp() < timestamp));
-            //bftsmart.tom.util.Logger.println("\t\t[QUORUM HIGHEST] ts' = ts && val' = val : " + (c.getQuorumWrites().getTimestamp() == timestamp && Arrays.equals(value, c.getQuorumWrites().getValue())));
-            
-            if ((c.getQuorumWrites().getTimestamp() < timestamp)
-                    || (c.getQuorumWrites().getTimestamp() == timestamp && Arrays.equals(value, c.getQuorumWrites().getValue())))
-                        count++;
-
-        }
-
-        if(SVController.getStaticConf().isBFT()) {
-            quorum = count > ((SVController.getCurrentViewN() + SVController.getCurrentViewF()) / 2);
-        }
-        else {
-            quorum = count > ((SVController.getCurrentViewN())/2);
-        }
-        if (quorum)logger.debug("timestamp/value pair (" + timestamp + " , " + Arrays.toString(value) +
-                ") has the highest timestamp among a " + (SVController.getStaticConf().isBFT() ? "Byzantine" : "simple") + " quorum of replica contexts");
-        return appears && quorum;
-    }
-
-    /**
-     * The predicate "certifiedValue". This method must receive a set of collects that were
-     * filtered using the method selectCollects()
-     *
-     * @param timestamp the timestamp to search for
-     * @param value the value to search for
-     * @param collects the collect data to which to apply the predicate.
-     * @return See Cachin's 'Yet Another Visit to Paxos' (April 2011), page 11
-     * 
-     * In addition, see page 253 from "Introduction to Reliable and Secure Distributed Programming"
-     */
-    public boolean certifiedValue(int timestamp, byte[] value, HashSet<CollectData> collects) {
-
-        if (collects == null || value == null) return false;
-
-        boolean certified = false;
-
-        int count = 0;
-        for (CollectData c : collects) {
-
-            for (TimestampValuePair pv : c.getWriteSet()) {
-
-//                bftsmart.tom.util.Logger.println("\t\t[CERTIFIED VALUE] " + pv.getTimestamp() + "  >= " + timestamp);
-//                bftsmart.tom.util.Logger.println("\t\t[CERTIFIED VALUE] " + Arrays.toString(value) + "  == " + Arrays.toString(pv.getValue()));
-                if (pv.getTimestamp() >= timestamp && Arrays.equals(value, pv.getHashedValue()))
-                    count++;
-            }
-
-        }
-
-        if(SVController.getStaticConf().isBFT()) {
-            certified = count > SVController.getCurrentViewF();
-        } else {
-            certified = count > 0;
-        }
-        if (certified) logger.debug("timestamp/value pair (" + timestamp + " , " + Arrays.toString(value) +
-                ") has been written by at least " + count + " replica(s)");
-
-        return certified;
     }
 
     /**
@@ -746,20 +628,9 @@ public class LCManager {
                 }
             }
             else {
-                result.add(new CollectData(c.getPid(), cid, regency, new TimestampValuePair(0, new byte[0]), new HashSet<TimestampValuePair>()));
+                result.add(new CollectData(c.getPid(), cid, regency, new TimestampValuePair(0, new byte[0])));
             }
 
-        }
-
-        // calculate hash of the values in the write set
-        for (CollectData c : result) {
-
-            for (TimestampValuePair rv : c.getWriteSet()) {
-
-                if  (rv.getValue() != null && rv.getValue().length > 0)
-                    rv.setHashedValue(md.digest(rv.getValue()));
-                else rv.setHashedValue(new byte[0]);
-            }
         }
 
         return result;

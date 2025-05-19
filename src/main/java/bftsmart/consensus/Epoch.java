@@ -184,7 +184,7 @@ public class Epoch implements Serializable {
         this.writeProof = writeProof;
     }
 
-    public Set<ConsensusMessage> getWriteProof() {
+    public HashSet<ConsensusMessage> getWriteProof() {
         return writeProof;
     }
 
