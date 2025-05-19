@@ -75,7 +75,7 @@ public class Synchronizer {
     private final Acceptor acceptor;
     private final MessageDigest md;
             
-    // Attributes to temporarely store synchronization info
+    // Attributes to temporarily store synchronization info
     // if state transfer is required for synchronization
     private int tempRegency = -1;
     private CertifiedDecision tempLastHighestCID = null;
@@ -266,13 +266,13 @@ public class Synchronizer {
                 lcManager.addCollect(regency, signedCollect, writtenProof);
             }
 
-            int bizantineQuorum = (controller.getCurrentViewN() + controller.getCurrentViewF()) / 2;
+            int byzantineQuorum = (controller.getCurrentViewN() + controller.getCurrentViewF()) / 2;
             int cftQuorum = (controller.getCurrentViewN()) / 2;
 
             // Did I already got messages from a Byzantine/Crash quorum,
             // related to the last cid as well as for the current?
-            boolean conditionBFT = (controller.getStaticConf().isBFT() && lcManager.getLastCIDsSize(regency) > bizantineQuorum
-                    && lcManager.getCollectsSize(regency) > bizantineQuorum);
+            boolean conditionBFT = (controller.getStaticConf().isBFT() && lcManager.getLastCIDsSize(regency) > byzantineQuorum
+                    && lcManager.getCollectsSize(regency) > byzantineQuorum);
 
             boolean conditionCFT = (lcManager.getLastCIDsSize(regency) > cftQuorum && lcManager.getCollectsSize(regency) > cftQuorum);
 
@@ -350,7 +350,7 @@ public class Synchronizer {
     }
 
     // Deserializes requests that were included in STOP messages
-    private TOMMessage[] deserializeTOMMessages(byte[] playload) {
+    private TOMMessage[] deserializeTOMMessages(byte[] payload) {
 
         ByteArrayInputStream bis;
         ObjectInputStream ois;
@@ -359,7 +359,7 @@ public class Synchronizer {
 
         try { // deserialize the content of the STOP message
 
-            bis = new ByteArrayInputStream(playload);
+            bis = new ByteArrayInputStream(payload);
             ois = new ObjectInputStream(bis);
 
             boolean hasReqs = ois.readBoolean();
@@ -446,7 +446,7 @@ public class Synchronizer {
         }
 
     }
-    // this method is called when a timeout occurs or when a STOP message is recevied
+    // this method is called when a timeout occurs or when a STOP message is received
     private void startSynchronization(int nextReg) {
 
         boolean condition;
@@ -462,7 +462,7 @@ public class Synchronizer {
         // Ask to start the synchronizations phase if enough messages have been received already
         if (condition && lcManager.getNextReg() == lcManager.getLastReg()) {
             
-            logger.debug("Initialize synch phase");
+            logger.debug("Initialize sync phase");
             requestsTimer.Enabled(false);
             requestsTimer.stopTimer();
 
@@ -480,7 +480,7 @@ public class Synchronizer {
             addSTOPedRequestsToClientManager();
             List<TOMMessage> messages = getRequestsToRelay();
 
-            try { // serialize conent to send in the STOP message
+            try { // serialize content to send in the STOP message
                 bos = new ByteArrayOutputStream();
                 out = new ObjectOutputStream(bos);
 
@@ -886,7 +886,7 @@ public class Synchronizer {
                 boolean isExpectedSync = (regency == lcManager.getLastReg() && regency == lcManager.getNextReg());
 
                 // Is this sync what I wanted to get in the previous iteration of the synchoronization phase?
-                boolean islateSync = (regency == lcManager.getLastReg() && regency == (lcManager.getNextReg() - 1));
+                boolean isLateSync = (regency == lcManager.getLastReg() && regency == (lcManager.getNextReg() - 1));
 
                 //Did I already sent a stopdata in this iteration?
                 boolean sentStopdata = (lcManager.getStopsSize(lcManager.getNextReg()) == 0); //if 0, I already purged the stops,
@@ -895,7 +895,7 @@ public class Synchronizer {
 
                 // I am (or was) waiting for this message, and did I received it from the new leader?
                 if ((isExpectedSync || // Expected case
-                        (islateSync && !sentStopdata)) && // might happen if I timeout before receiving the SYNC
+                        (isLateSync && !sentStopdata)) && // might happen if I timeout before receiving the SYNC
                         (msg.getSender() == execManager.getCurrentLeader())) {
 
                 //if (msg.getReg() == lcManager.getLastReg() &&
@@ -1191,7 +1191,7 @@ public class Synchronizer {
                 e.setAccept(me, hash);
 
                 /********* LEADER CHANGE CODE ********/
-                logger.debug("[CFT Mode] Setting consensus " + currentCID + " QuorumWrite tiemstamp to " + e.getConsensus().getEts() + " and value " + Arrays.toString(hash));
+                logger.debug("[CFT Mode] Setting consensus " + currentCID + " QuorumWrite timestamp to " + e.getConsensus().getEts() + " and value " + Arrays.toString(hash));
  	        e.getConsensus().setQuorumWrites(hash, null);
                 /*************************************/
 
@@ -1204,7 +1204,7 @@ public class Synchronizer {
             if (iAmLeader) {
                 logger.debug("Waking up proposer thread");
                 tom.imAmTheLeader();
-            } // waik up the thread that propose values in normal operation
+            } // wake up the thread that propose values in normal operation
 
             // send a WRITE/ACCEPT message to the other replicas
             if (this.controller.getStaticConf().isBFT()) {
