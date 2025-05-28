@@ -25,20 +25,22 @@ import java.security.SignedObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class SlashManager {
     private ServerViewController viewController;
     private ServerCommunicationSystem communication;
     private TOMLayer tomLayer;
     private SlotDAO slotDAO;
-    private SecureRandom random;
     private double p;
+    private SecureRandom random = new SecureRandom();
     Logger logger = LoggerFactory.getLogger(SlashManager.class);
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     public SlashManager(ServerCommunicationSystem cs, SlotDAO slotDAO) {
         this.communication = cs;
         this.slotDAO = slotDAO;
-        this.random = new SecureRandom();
     }
 
     public void setTOMLayer(TOMLayer tomLayer) {
@@ -54,7 +56,11 @@ public class SlashManager {
             logger.error("Slot DAO error", e);
         }
     }
-    public void processQC(QCMessage qc)
+
+    public void processQC(QCMessage qc) {
+        executor.execute(() -> processQCInternal(qc));
+    }
+    private void processQCInternal(QCMessage qc)
     {
         // maybe using a background thread is better
         boolean updated = false;
