@@ -138,7 +138,7 @@ public class SlashManager {
     }
 
     public void processSlash(SlashMessage slash) {
-        logger.warn("Slash received", slash.qc1, slash.qc2);
+        logger.warn("Slash received, {} {}", slash.qc1, slash.qc2);
     }
 
     private void gossip(QCMessage msg) {
